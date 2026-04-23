@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="ko" class="h-full">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Teacher Schedule Calendar</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/lucide@0.263.0/dist/umd/lucide.min.js"></script>
+  <script src="/_sdk/element_sdk.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700&amp;display=swap" rel="stylesheet">
+  <style>
+  html, body { height: 100%; margin: 0; }
+  * { font-family: 'Noto Sans KR', sans-serif; box-sizing: border-box; }
+  .day-cell { min-height: 90px; }
+  @media (max-width: 640px) { .day-cell { min-height: 60px; } }
+  .year-popup { max-height: 280px; overflow-y: auto; }
+  .todo-checkbox { width: 16px; height: 16px; border: 2px solid #94a3b8; border-radius: 3px; cursor: pointer; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; transition: all 0.15s; }
+  .todo-checkbox.checked { background: #2563eb; border-color: #2563eb; }
+  .todo-text.checked { text-decoration: line-through; color: #94a3b8; }
+  .fade-in { animation: fadeIn 0.2s ease; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+</style>
+  <style>body { box-sizing: border-box; }</style>
+  <script src="/_sdk/data_sdk.js" type="text/javascript"></script>
+ </head>
+ <body class="h-full">
+  <div id="app" class="h-full w-full bg-slate-50 overflow-auto">
+   <div class="max-w-5xl mx-auto px-4 py-6">
+    <!-- Header -->
+    <header class="text-center mb-6">
+     <h1 id="calTitle" class="text-lg font-medium text-slate-400 tracking-widest mb-2">MY SCHEDULE</h1><!-- Year -->
+     <div class="relative inline-block mb-1">
+      <button id="yearBtn" class="text-sm font-medium text-slate-500 hover:text-blue-600 cursor-pointer transition"></button>
+      <div id="yearPopup" class="hidden absolute top-full left-1/2 -translate-x-1/2 mt-1 bg-white rounded-xl shadow-xl border border-slate-200 p-3 year-popup z-50 w-56 fade-in">
+       <div id="yearGrid" class="grid grid-cols-4 gap-1 text-sm"></div>
+      </div>
+     </div><!-- Month nav -->
+     <div class="flex items-center justify-center gap-5">
+      <button id="prevMonth" class="p-2 rounded-full hover:bg-slate-200 transition text-slate-500"><i data-lucide="chevron-left" style="width:22px;height:22px;"></i></button> <span id="monthLabel" class="text-3xl font-bold text-slate-800 w-28 text-center"></span> <button id="nextMonth" class="p-2 rounded-full hover:bg-slate-200 transition text-slate-500"><i data-lucide="chevron-right" style="width:22px;height:22px;"></i></button>
+     </div>
+    </header><!-- Day headers -->
+    <div class="grid grid-cols-7 mb-1">
+     <div class="text-center text-xs font-semibold py-2 text-red-400">
+      일
+     </div>
+     <div class="text-center text-xs font-semibold py-2 text-slate-500">
+      월
+     </div>
+     <div class="text-center text-xs font-semibold py-2 text-slate-500">
+      화
+     </div>
+     <div class="text-center text-xs font-semibold py-2 text-slate-500">
+      수
+     </div>
+     <div class="text-center text-xs font-semibold py-2 text-slate-500">
+      목
+     </div>
+     <div class="text-center text-xs font-semibold py-2 text-slate-500">
+      금
+     </div>
+     <div class="text-center text-xs font-semibold py-2 text-blue-400">
+      토
+     </div>
+    </div><!-- Calendar grid -->
+    <div id="calGrid" class="grid grid-cols-7 border-t border-l border-slate-200 bg-white rounded-xl overflow-hidden shadow-sm"></div>
+   </div><!-- Todo modal -->
+   <div id="todoModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4" style="background:rgba(0,0,0,0.3)">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md fade-in">
+     <div class="flex items-center justify-between px-5 pt-5 pb-3">
+      <h2 id="modalDate" class="font-bold text-lg text-slate-800"></h2><button id="closeModal" class="p-1 rounded-full hover:bg-slate-100 text-slate-400"><i data-lucide="x" style="width:20px;height:20px;"></i></button>
+     </div>
+     <div class="px-5 pb-3">
+      <div class="flex gap-2">
+       <input id="todoInput" type="text" placeholder="할 일을 입력하세요..." class="flex-1 px-3 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-100" maxlength="100"> <button id="addTodoBtn" class="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-700 transition">추가</button>
+      </div>
+     </div>
+     <div id="todoList" class="px-5 pb-5 space-y-2 max-h-60 overflow-y-auto"></div>
+    </div>
+   </div>
+  </div>
+  <script>
+const defaultConfig = {
+  calendar_title: 'MY SCHEDULE',
+  primary_color: '#2563eb',
+  surface_color: '#ffffff',
+  text_color: '#1e293b',
+  bg_color: '#f8fafc',
+  accent_color: '#ef4444'
+};
+
+let currentYear, currentMonth, selectedDate = null;
+const today = new Date();
+
+// 한국 공휴일 정의
+const koreanHolidays = {
+  '1-1': '신정',
+  '3-1': '삼일절',
+  '4-15': '국회의원선거일',
+  '5-5': '어린이날',
+  '5-15': '부처님오탄신일',
+  '6-6': '현충일',
+  '8-15': '광복절',
+  '9-28': '추석',
+  '10-3': '개천절',
+  '10-9': '한글날',
+  '12-25': '크리스마스'
+};
+
+// 설날과 추석 계산 (음력 기준, 매년 다름)
+function getMovingHolidays(year) {
+  const holidays = {};
+  
+  // 간단한 설날/추석 계산 (실제 음력 기준)
+  // 설날: 음력 1월 1일 (전후로 휴무)
+  const seolnal = {
+    2024: { month: 2, date: 10 },
+    2025: { month: 1, date: 29 },
+    2026: { month: 2, date: 17 },
+    2027: { month: 2, date: 6 },
+    2028: { month: 1, date: 26 },
+    2029: { month: 2, date: 13 },
+    2030: { month: 2, date: 3 },
+  };
+  
+  // 추석: 음력 8월 15일
+  const chuseok = {
+    2024: { month: 9, date: 16 },
+    2025: { month: 10, date: 6 },
+    2026: { month: 9, date: 25 },
+    2027: { month: 9, date: 15 },
+    2028: { month: 10, date: 3 },
+    2029: { month: 9, date: 22 },
+    2030: { month: 9, date: 12 },
+  };
+  
+  if (seolnal[year]) {
+    const s = seolnal[year];
+    holidays[`${year}-${s.month}-${s.date-1}`] = '설날';
+    holidays[`${year}-${s.month}-${s.date}`] = '설날';
+    holidays[`${year}-${s.month}-${s.date+1}`] = '설날';
+  }
+  
+  if (chuseok[year]) {
+    const c = chuseok[year];
+    holidays[`${year}-${c.month}-${c.date-1}`] = '추석';
+    holidays[`${year}-${c.month}-${c.date}`] = '추석';
+    holidays[`${year}-${c.month}-${c.date+1}`] = '추석';
+  }
+  
+  return holidays;
+}
+
+function isHoliday(year, month, day) {
+  const monthDay = `${month+1}-${day}`;
+  if (koreanHolidays[monthDay]) return koreanHolidays[monthDay];
+  
+  const movingKey = `${year}-${month+1}-${day}`;
+  const moving = getMovingHolidays(year);
+  return moving[movingKey] || null;
+}
+
+// localStorage helpers
+function getKey(y, m, d) { return `tcal_${y}_${m}_${d}`; }
+function loadTodos(y, m, d) { try { return JSON.parse(localStorage.getItem(getKey(y,m,d))) || []; } catch { return []; } }
+function saveTodos(y, m, d, todos) { localStorage.setItem(getKey(y,m,d), JSON.stringify(todos)); }
+
+function initCalendar() {
+  currentYear = today.getFullYear();
+  currentMonth = today.getMonth();
+  renderCalendar();
+  buildYearPopup();
+}
+
+function renderCalendar() {
+  document.getElementById('yearBtn').textContent = currentYear + '년';
+  document.getElementById('monthLabel').textContent = (currentMonth + 1) + '월';
+
+  const grid = document.getElementById('calGrid');
+  grid.innerHTML = '';
+
+  const firstDay = new Date(currentYear, currentMonth, 1).getDay();
+  const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+  const prevDays = new Date(currentYear, currentMonth, 0).getDate();
+
+  const totalCells = Math.ceil((firstDay + daysInMonth) / 7) * 7;
+
+  for (let i = 0; i < totalCells; i++) {
+    const cell = document.createElement('div');
+    cell.className = 'day-cell border-r border-b border-slate-200 p-1.5 cursor-pointer hover:bg-blue-50 transition relative';
+    
+    let day, isCurrentMonth = false;
+    if (i < firstDay) {
+      day = prevDays - firstDay + i + 1;
+      cell.classList.add('text-slate-300');
+    } else if (i >= firstDay + daysInMonth) {
+      day = i - firstDay - daysInMonth + 1;
+      cell.classList.add('text-slate-300');
+    } else {
+      day = i - firstDay + 1;
+      isCurrentMonth = true;
+    }
+
+    const dayNum = document.createElement('div');
+    dayNum.className = 'text-xs font-semibold mb-0.5';
+    
+    const col = i % 7;
+    const holiday = isCurrentMonth ? isHoliday(currentYear, currentMonth, day) : null;
+    
+    // 공휴일 우선 적용, 그 다음 요일
+    if (holiday) {
+      dayNum.classList.add('text-red-600');
+    } else if (col === 0) {
+      dayNum.classList.add('text-red-400');
+    } else if (col === 6) {
+      dayNum.classList.add('text-blue-400');
+    } else if (isCurrentMonth) {
+      dayNum.classList.add('text-slate-700');
+    }
+
+    // Today highlight
+    const isToday = isCurrentMonth && day === today.getDate() && currentMonth === today.getMonth() && currentYear === today.getFullYear();
+    if (isToday) {
+      dayNum.innerHTML = `<span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-blue-600 text-white text-xs font-bold">${day}</span>`;
+    } else {
+      dayNum.textContent = day;
+    }
+
+    cell.appendChild(dayNum);
+    
+    // 공휴일명 표시
+    if (holiday && isCurrentMonth) {
+      const holidayLabel = document.createElement('div');
+      holidayLabel.className = 'text-[9px] text-red-600 font-medium leading-tight';
+      holidayLabel.textContent = holiday;
+      cell.appendChild(holidayLabel);
+    }
+
+    // Show todo indicators for current month
+    if (isCurrentMonth) {
+      const todos = loadTodos(currentYear, currentMonth, day);
+      if (todos.length > 0) {
+        const indicator = document.createElement('div');
+        indicator.className = 'space-y-0.5';
+        const show = todos.slice(0, 2);
+        show.forEach(t => {
+          const dot = document.createElement('div');
+          dot.className = 'text-[10px] leading-tight truncate px-0.5 rounded ' + (t.done ? 'text-slate-400 line-through' : 'text-blue-700');
+          dot.textContent = t.text;
+          indicator.appendChild(dot);
+        });
+        if (todos.length > 2) {
+          const more = document.createElement('div');
+          more.className = 'text-[9px] text-slate-400';
+          more.textContent = `+${todos.length - 2}`;
+          indicator.appendChild(more);
+        }
+        cell.appendChild(indicator);
+      }
+
+      cell.addEventListener('click', () => openModal(currentYear, currentMonth, day));
+    }
+
+    grid.appendChild(cell);
+  }
+}
+
+function buildYearPopup() {
+  const grid = document.getElementById('yearGrid');
+  grid.innerHTML = '';
+  for (let y = 1980; y <= 2050; y++) {
+    const btn = document.createElement('button');
+    btn.textContent = y;
+    btn.className = 'px-1 py-1.5 rounded-lg text-center hover:bg-blue-100 transition ' + (y === currentYear ? 'bg-blue-600 text-white font-bold' : 'text-slate-600');
+    btn.addEventListener('click', () => {
+      currentYear = y;
+      document.getElementById('yearPopup').classList.add('hidden');
+      renderCalendar();
+      buildYearPopup();
+    });
+    grid.appendChild(btn);
+  }
+  // Scroll to current year
+  setTimeout(() => {
+    const popup = document.getElementById('yearPopup');
+    const active = popup.querySelector('.bg-blue-600');
+    if (active) active.scrollIntoView({ block: 'center' });
+  }, 50);
+}
+
+function openModal(y, m, d) {
+  selectedDate = { y, m, d };
+  document.getElementById('modalDate').textContent = `${y}년 ${m+1}월 ${d}일`;
+  document.getElementById('todoInput').value = '';
+  renderTodos();
+  document.getElementById('todoModal').classList.remove('hidden');
+  document.getElementById('todoInput').focus();
+}
+
+function closeModalFn() {
+  document.getElementById('todoModal').classList.add('hidden');
+  selectedDate = null;
+  renderCalendar();
+}
+
+function renderTodos() {
+  if (!selectedDate) return;
+  const { y, m, d } = selectedDate;
+  const todos = loadTodos(y, m, d);
+  const list = document.getElementById('todoList');
+  list.innerHTML = '';
+
+  if (todos.length === 0) {
+    list.innerHTML = '<p class="text-sm text-slate-400 text-center py-3">등록된 할 일이 없습니다</p>';
+    return;
+  }
+
+  todos.forEach((t, idx) => {
+    const row = document.createElement('div');
+    row.className = 'flex items-start gap-2 group';
+
+    const cb = document.createElement('div');
+    cb.className = 'todo-checkbox mt-0.5' + (t.done ? ' checked' : '');
+    if (t.done) cb.innerHTML = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>';
+    cb.addEventListener('click', () => toggleTodo(idx));
+
+    const txt = document.createElement('span');
+    txt.className = 'text-sm flex-1 todo-text' + (t.done ? ' checked' : ' text-slate-700');
+    txt.textContent = t.text;
+
+    const del = document.createElement('button');
+    del.className = 'opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-500 transition p-0.5';
+    del.innerHTML = '<i data-lucide="trash-2" style="width:14px;height:14px;"></i>';
+    del.addEventListener('click', () => deleteTodo(idx));
+
+    row.appendChild(cb);
+    row.appendChild(txt);
+    row.appendChild(del);
+    list.appendChild(row);
+  });
+  lucide.createIcons();
+}
+
+function addTodo() {
+  if (!selectedDate) return;
+  const input = document.getElementById('todoInput');
+  const text = input.value.trim();
+  if (!text) return;
+  const { y, m, d } = selectedDate;
+  const todos = loadTodos(y, m, d);
+  todos.push({ text, done: false });
+  saveTodos(y, m, d, todos);
+  input.value = '';
+  renderTodos();
+  input.focus();
+}
+
+function toggleTodo(idx) {
+  const { y, m, d } = selectedDate;
+  const todos = loadTodos(y, m, d);
+  if (todos[idx]) { todos[idx].done = !todos[idx].done; saveTodos(y, m, d, todos); renderTodos(); }
+}
+
+function deleteTodo(idx) {
+  const { y, m, d } = selectedDate;
+  const todos = loadTodos(y, m, d);
+  todos.splice(idx, 1);
+  saveTodos(y, m, d, todos);
+  renderTodos();
+}
+
+// Events
+document.getElementById('prevMonth').addEventListener('click', () => { currentMonth--; if (currentMonth < 0) { currentMonth = 11; currentYear--; } renderCalendar(); });
+document.getElementById('nextMonth').addEventListener('click', () => { currentMonth++; if (currentMonth > 11) { currentMonth = 0; currentYear++; } renderCalendar(); });
+document.getElementById('yearBtn').addEventListener('click', () => { const p = document.getElementById('yearPopup'); p.classList.toggle('hidden'); if (!p.classList.contains('hidden')) buildYearPopup(); });
+document.getElementById('closeModal').addEventListener('click', closeModalFn);
+document.getElementById('todoModal').addEventListener('click', (e) => { if (e.target.id === 'todoModal') closeModalFn(); });
+document.getElementById('addTodoBtn').addEventListener('click', addTodo);
+document.getElementById('todoInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addTodo(); } });
+document.addEventListener('click', (e) => { const yp = document.getElementById('yearPopup'); const yb = document.getElementById('yearBtn'); if (!yp.contains(e.target) && e.target !== yb) yp.classList.add('hidden'); });
+
+// Element SDK
+window.elementSdk.init({
+  defaultConfig,
+  onConfigChange: async (config) => {
+    const title = config.calendar_title || defaultConfig.calendar_title;
+    document.getElementById('calTitle').textContent = title;
+    document.body.querySelector('#app').style.background = config.bg_color || defaultConfig.bg_color;
+  },
+  mapToCapabilities: (config) => ({
+    recolorables: [
+      { get: () => config.bg_color || defaultConfig.bg_color, set: (v) => { config.bg_color = v; window.elementSdk.setConfig({ bg_color: v }); }},
+      { get: () => config.surface_color || defaultConfig.surface_color, set: (v) => { config.surface_color = v; window.elementSdk.setConfig({ surface_color: v }); }},
+      { get: () => config.text_color || defaultConfig.text_color, set: (v) => { config.text_color = v; window.elementSdk.setConfig({ text_color: v }); }},
+      { get: () => config.primary_color || defaultConfig.primary_color, set: (v) => { config.primary_color = v; window.elementSdk.setConfig({ primary_color: v }); }},
+      { get: () => config.accent_color || defaultConfig.accent_color, set: (v) => { config.accent_color = v; window.elementSdk.setConfig({ accent_color: v }); }}
+    ],
+    borderables: [],
+    fontEditable: {
+      get: () => config.font_family || 'Noto Sans KR',
+      set: (v) => { config.font_family = v; window.elementSdk.setConfig({ font_family: v }); }
+    },
+    fontSizeable: undefined
+  }),
+  mapToEditPanelValues: (config) => new Map([
+    ['calendar_title', config.calendar_title || defaultConfig.calendar_title]
+  ])
+});
+
+initCalendar();
+lucide.createIcons();
+</script>
+ <script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9f0cb12593f2322a',t:'MTc3Njk0NTQ2MC4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
